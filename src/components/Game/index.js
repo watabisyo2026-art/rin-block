@@ -1,379 +1,241 @@
-import React, { useState, useEffect } from "react";
-import { useDrag } from "react-use-gesture";
-import BarLoader from "react-spinners/BarLoader";
+import React, { useCallback, useEffect, useState } from "react";
 
 import Stage from "../Stage";
 import { useInterval } from "../../hooks/useInterval";
-import Center from "../Center";
-
-import { PrintPlayerInMap } from "../../utils/Utils";
-
-//TODO: Alterar OnClick (rotatePlayer) para OnFastClick (criar hook)
-//TODO: Organização do componente "Game" (Separar codigo em hooks, outros components e funcoes)
-//TODO: Dar um tempo quando o bloco estiver no chão, mas o usuário mexendo
+import { findGhostPosition, holdPiece, isValidPosition } from "../../game/gameCore";
 
 const STAGE_HEIGHT = 18;
 const STAGE_WIDTH = 10;
 
-const initialMap = [...new Array(STAGE_HEIGHT)].map(() =>
-	[...new Array(STAGE_WIDTH)].map(() => ({ fill: 0, color: [] }))
-);
-
-const colors = [
-	"#e54b4b",
-	"#9a031e",
-	"#fcdc4d",
-	"#005397",
-	"#0bbcd6",
-	"#20ad65",
-	"#f8ebee"
-];
-
-const I = {
-	bloco: [
-		[0, 0, 0, 0],
-		[1, 1, 1, 1],
-		[0, 0, 0, 0],
-		[0, 0, 0, 0]
-	]
+const PIECES = {
+  I: [[0, 0, 0, 0], [1, 1, 1, 1], [0, 0, 0, 0], [0, 0, 0, 0]],
+  O: [[1, 1], [1, 1]],
+  T: [[0, 0, 0], [1, 1, 1], [0, 1, 0]],
+  J: [[0, 1, 0], [0, 1, 0], [1, 1, 0]],
+  L: [[0, 1, 0], [0, 1, 0], [0, 1, 1]],
+  S: [[0, 1, 1], [1, 1, 0], [0, 0, 0]],
+  Z: [[1, 1, 0], [0, 1, 1], [0, 0, 0]]
 };
 
-const O = {
-	bloco: [
-		[1, 1],
-		[1, 1]
-	]
+const COLORS = {
+  I: "#67e8f9",
+  O: "#fcdc4d",
+  T: "#c084fc",
+  J: "#60a5fa",
+  L: "#fb923c",
+  S: "#4ade80",
+  Z: "#f87171"
 };
 
-const T = {
-	bloco: [
-		[0, 0, 0],
-		[1, 1, 1],
-		[0, 1, 0]
-	]
+const createEmptyMap = () =>
+  Array.from({ length: STAGE_HEIGHT }, () =>
+    Array.from({ length: STAGE_WIDTH }, () => ({ fill: 0, color: "" }))
+  );
+
+const createPiece = () => {
+  const types = Object.keys(PIECES);
+  const type = types[Math.floor(Math.random() * types.length)];
+  return {
+    type,
+    color: COLORS[type],
+    matrix: PIECES[type].map(row => [...row])
+  };
 };
 
-const J = {
-	bloco: [
-		[0, 1, 0],
-		[0, 1, 0],
-		[1, 1, 0]
-	]
+const spawnPosition = piece => [0, Math.floor((STAGE_WIDTH - piece.matrix[0].length) / 2)];
+
+const createInitialGame = () => {
+  const current = createPiece();
+  return {
+    map: createEmptyMap(),
+    current,
+    next: createPiece(),
+    held: null,
+    canHold: true,
+    position: spawnPosition(current),
+    score: 0,
+    lines: 0,
+    level: 1,
+    gameOver: false
+  };
 };
 
-const L = {
-	bloco: [
-		[0, 1, 0],
-		[0, 1, 0],
-		[0, 1, 1]
-	]
+const placePiece = (map, piece, position) => {
+  const nextMap = map.map(row => row.map(cell => ({ ...cell })));
+  piece.matrix.forEach((row, y) => {
+    row.forEach((fill, x) => {
+      if (fill) {
+        nextMap[position[0] + y][position[1] + x] = {
+          fill: 1,
+          color: piece.color
+        };
+      }
+    });
+  });
+  return nextMap;
 };
 
-const S = {
-	bloco: [
-		[0, 1, 1],
-		[1, 1, 0],
-		[0, 0, 0]
-	]
+const clearRows = map => {
+  const remaining = map.filter(row => !row.every(cell => cell.fill === 1));
+  const cleared = STAGE_HEIGHT - remaining.length;
+  const emptyRows = Array.from({ length: cleared }, () =>
+    Array.from({ length: STAGE_WIDTH }, () => ({ fill: 0, color: "" }))
+  );
+  return { map: [...emptyRows, ...remaining], cleared };
 };
 
-const Z = {
-	bloco: [
-		[1, 1, 0],
-		[0, 1, 1],
-		[0, 0, 0]
-	]
-};
+const Game = ({ stopClick, submitScore, rankingProps }) => {
+  const [game, setGame] = useState(createInitialGame);
+  const [paused, setPaused] = useState(false);
 
-const getRandomBloco = () => {
-	const blocos = [I, O, T, J, L, S, Z];
-	const bloco = blocos[Math.floor(Math.random() * blocos.length)];
-	bloco.color = colors[Math.floor(Math.random() * colors.length)];
-	return bloco;
-};
-const getRandomPlayer = player => {
-	let bloco, next;
-	if (player)
-		if (player.next) {
-			bloco = JSON.parse(JSON.stringify(player.next));
-			next = getRandomBloco();
-		}
-	if (!bloco) bloco = getRandomBloco();
-	if (!next) next = getRandomBloco();
-	const pos = [0, Math.floor(STAGE_WIDTH / 2 - 2 / 2)];
-	return { pos, bloco, next };
-};
+  const lockPiece = useCallback((state, position) => {
+    const placed = placePiece(state.map, state.current, position);
+    const result = clearRows(placed);
+    const nextCurrent = state.next;
+    const nextPosition = spawnPosition(nextCurrent);
+    const lines = state.lines + result.cleared;
+    const level = Math.floor(lines / 10) + 1;
+    const linePoints = [0, 100, 300, 500, 800][result.cleared] || 0;
 
-const Game = () => {
-	const [map, setMap] = useState(initialMap);
-	const [player, setPlayer] = useState();
-	const [down, setDown] = useState(false);
-	const [pause, setPause] = useState(false);
-	const [tick, setTick] = useState(Date.now());
-	const [hintPlayer, setHintPlayer] = useState();
-	const [spaceReleased, setSpaceReleased] = useState(true);
-	const [lines, setlines] = useState(0);
-	const [score, setScore] = useState(0);
-	const [level, setLevel] = useState(1);
-	const [dragX, setDragX] = useState(0);
-	const [dragY, setDragY] = useState(0);
-	const [gameOver, setGameOver] = useState(false);
+    return {
+      ...state,
+      map: result.map,
+      current: nextCurrent,
+      next: createPiece(),
+      position: nextPosition,
+      canHold: true,
+      lines,
+      level,
+      score: state.score + linePoints * state.level,
+      gameOver: !isValidPosition(result.map, nextCurrent, nextPosition)
+    };
+  }, []);
 
-	useEffect(() => {
-		const levelBaseScore = 1000;
-		const nextLevel = level + 1;
-		const nextLevelScore =
-			(levelBaseScore * nextLevel * nextLevel * nextLevel) / 5;
-		console.log("Current level: ", level);
-		console.log("Score to next level:", nextLevelScore);
-		console.log("Remaining: ", nextLevelScore - score);
-		if (score >= nextLevelScore) setLevel(level + 1);
-	}, [level, score]);
+  const move = useCallback(direction => {
+    setGame(state => {
+      if (state.gameOver) return state;
+      const delta = direction === "left" ? -1 : 1;
+      const nextPosition = [state.position[0], state.position[1] + delta];
+      return isValidPosition(state.map, state.current, nextPosition)
+        ? { ...state, position: nextPosition }
+        : state;
+    });
+  }, []);
 
-	const restartGame = () => {
-		setMap(initialMap); //TODO: lose game
-		setlines(0);
-		setScore(0);
-		setLevel(1);
-		setGameOver(false);
-	}
+  const softDrop = useCallback(() => {
+    setGame(state => {
+      if (state.gameOver) return state;
+      const nextPosition = [state.position[0] + 1, state.position[1]];
+      return isValidPosition(state.map, state.current, nextPosition)
+        ? { ...state, position: nextPosition }
+        : lockPiece(state, state.position);
+    });
+  }, [lockPiece]);
 
-	const loseGame = () => {
-		setGameOver(true);
-	};
+  const hardDrop = useCallback(() => {
+    setGame(state => {
+      if (state.gameOver) return state;
+      return lockPiece(
+        state,
+        findGhostPosition(state.map, state.current, state.position)
+      );
+    });
+  }, [lockPiece]);
 
-	const drop = () => {
-		if (!player) {
-			setPlayer(getRandomPlayer());
-			return;
-		}
-		setPlayer(player => {
-			const newPos = getNewPlayerPos("down");
-			if (player.pos === newPos) {
-				setMap(map => {
-					const mapWithPlayer = PrintPlayerInMap(player, map);
-					const mapCleared = checkMap(mapWithPlayer);
-					return mapCleared;
-				});
-				const newPlayer = getRandomPlayer(player);
-				if (!validatePosition(newPlayer.pos, newPlayer.bloco)) loseGame();
-				return newPlayer;
-			}
-			return { ...player, pos: newPos };
-		});
-	};
+  const rotate = useCallback(() => {
+    setGame(state => {
+      if (state.gameOver) return state;
+      const rotatedMatrix = state.current.matrix[0].map((_, index) =>
+        state.current.matrix.map(row => row[index]).reverse()
+      );
+      const rotated = { ...state.current, matrix: rotatedMatrix };
+      const kickOffsets = [0, -1, 1, -2, 2];
+      const offset = kickOffsets.find(value =>
+        isValidPosition(state.map, rotated, [state.position[0], state.position[1] + value])
+      );
+      return offset === undefined
+        ? state
+        : {
+            ...state,
+            current: rotated,
+            position: [state.position[0], state.position[1] + offset]
+          };
+    });
+  }, []);
 
-	const rotatePlayer = () => {
-		const clonedPlayer = JSON.parse(JSON.stringify(player));
-		let mtrx = clonedPlayer.bloco.bloco.map((_, index) =>
-			clonedPlayer.bloco.bloco.map(column => column[index])
-		);
-		mtrx = mtrx.map(row => row.reverse());
-		if (validatePosition(player.pos, { bloco: mtrx }))
-			setPlayer({ ...player, bloco: { ...player.bloco, bloco: mtrx } });
-	};
+  const hold = useCallback(() => {
+    setGame(state => {
+      if (state.gameOver || !state.canHold) return state;
+      const heldState = holdPiece(state, createPiece);
+      const position = spawnPosition(heldState.current);
+      return {
+        ...state,
+        ...heldState,
+        position,
+        gameOver: !isValidPosition(state.map, heldState.current, position)
+      };
+    });
+  }, []);
 
-	const keyUp = ({ keyCode }) => {
-		if (pause || gameOver)
-			return;
-		const THRESHOLD = 80;
-		// Activate the interval again when user releases down arrow.
-		if (keyCode === 40) {
-			setDown(false);
-			if (Date.now() - tick <= THRESHOLD) drop();
-		}
-		if (keyCode === 32) setSpaceReleased(true);
-	};
+  const restartGame = useCallback(() => setGame(createInitialGame()), []);
 
-	const forwardDown = () => {
-		if (pause || gameOver)
-			return;
-		setPlayer(player => {
-			const playerCopy = JSON.parse(JSON.stringify(player));
-			playerCopy.pos = [...hintPlayer.pos];
-			setMap(map => {
-				const mapWithPlayer = PrintPlayerInMap(playerCopy, map);
-				const mapCleared = checkMap(mapWithPlayer);
-				return mapCleared;
-			});
-			const newPlayer = getRandomPlayer(player);
-			if (!validatePosition(newPlayer.pos, newPlayer.bloco)) loseGame();
-			return newPlayer;
-		});
-	};
+  useInterval(
+    softDrop,
+    game.gameOver || paused ? null : Math.max(100, 480 - (game.level - 1) * 35)
+  );
 
-	const keyDown = ({ keyCode }) => {
-		if (pause || gameOver)
-			return;
-		switch (keyCode) {
-			case 37:
-				setPlayer(player => ({ ...player, pos: getNewPlayerPos("left") }));
-				break;
-			case 38:
-				rotatePlayer();
-				break;
-			case 39:
-				setPlayer(player => ({ ...player, pos: getNewPlayerPos("right") }));
-				break;
-			case 40:
-				setTick(Date.now());
-				setDown(true);
-				break;
-			case 32:
-				if (spaceReleased) {
-					setSpaceReleased(false);
-					forwardDown();
-				}
-				break;
-			default:
-				break;
-		}
-	};
+  useEffect(() => {
+    const handleKeyDown = event => {
+      if (paused) return;
+      const key = event.key;
+      if (["ArrowLeft", "ArrowRight", "ArrowDown", "ArrowUp", " ", "c", "C", "Shift"].includes(key)) {
+        event.preventDefault();
+      }
+      if (key === "ArrowLeft") move("left");
+      if (key === "ArrowRight") move("right");
+      if (key === "ArrowDown") softDrop();
+      if (key === "ArrowUp") rotate();
+      if (key === " ") hardDrop();
+      if (key === "c" || key === "C" || key === "Shift") hold();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [hardDrop, hold, move, paused, rotate, softDrop]);
 
-	const checkMap = React.useCallback(
-		map => {
-			let rowsClear = [];
-			map.forEach((row, y) => {
-				let clear = true;
-				row.forEach((pixel, x) => {
-					if (pixel.fill === 0) clear = false;
-				});
-				if (clear) rowsClear.push(y);
-			});
-			if (rowsClear.length > 0) {
-				let newMap = map.slice();
-				rowsClear.forEach(y => {
-					for (let mapY = newMap.length - 1; mapY >= 0; mapY--)
-						if (mapY <= y)
-							if (mapY > 0) newMap[mapY] = newMap[mapY - 1];
-							else
-								newMap[mapY] = [...new Array(STAGE_WIDTH)].map(() => ({
-									fill: 0,
-									color: []
-								}));
-				});
-				setlines(quant => quant + rowsClear.length);
-				const bonusLevel = 100 * (level * level);
-				const bonusRows = 40 * (rowsClear.length * rowsClear.length - 1);
-				setScore(score => score + 300 * rowsClear.length + bonusRows + bonusLevel);
-				return newMap;
-			}
-			return map;
-		},
-		[level]
-	);
+  useEffect(() => {
+    const pauseWhenHidden = () => setPaused(document.hidden);
+    document.addEventListener("visibilitychange", pauseWhenHidden);
+    return () => document.removeEventListener("visibilitychange", pauseWhenHidden);
+  }, []);
 
-	const validatePosition = React.useCallback(
-		(pos, bloco) => {
-			for (let y = 0; y < bloco.bloco.length; y++)
-				for (let x = 0; x < bloco.bloco[y].length; x++)
-					if (bloco.bloco[y][x] === 1) {
-						let mapY = pos[0] + y;
-						let mapX = pos[1] + x;
-						if (
-							mapY > STAGE_HEIGHT ||
-							mapX < 0 ||
-							mapX > STAGE_WIDTH ||
-							!map[mapY] ||
-							!map[mapY][mapX] ||
-							map[mapY][mapX].fill === 1
-						)
-							return false;
-					}
-			return true;
-		},
-		[map]
-	);
+  const ghostPosition = findGhostPosition(game.map, game.current, game.position);
 
-	const calculateHintPlayer = React.useCallback(
-		player => {
-			const hintBloco = JSON.parse(JSON.stringify(player.bloco));
-			let hintPosition = [...player.pos];
-			while (validatePosition([hintPosition[0] + 1, hintPosition[1]], hintBloco))
-				hintPosition = [hintPosition[0] + 1, hintPosition[1]];
-			return { pos: hintPosition, bloco: hintBloco };
-		},
-		[validatePosition]
-	);
-
-	const getNewPlayerPos = React.useCallback(
-		movement => {
-			let newPos;
-			if (!player) return;
-			if (movement === "down") newPos = [player.pos[0] + 1, player.pos[1]];
-			if (movement === "left") newPos = [player.pos[0], player.pos[1] - 1];
-			if (movement === "right") newPos = [player.pos[0], player.pos[1] + 1];
-			if (!validatePosition(newPos, player.bloco)) return player.pos;
-			return newPos;
-		},
-		[player, validatePosition]
-	);
-
-	useInterval(
-		() => {
-			drop();
-		},
-		(pause || gameOver) ? null : down ? 50 : 450 - (level - 1) * 20
-	);
-
-	useEffect(() => {
-		if (!player) return;
-		setHintPlayer(calculateHintPlayer(player));
-	}, [player, calculateHintPlayer]);
-
-	const bind = useDrag(
-		({ down, movement: [mx, my], velocity }) => {
-			const THRESHOLD = 20;
-			const FORCE_THRESHOLD = 1;
-			if (down) {
-				if (Math.abs(mx - dragX) > THRESHOLD) {
-					if (mx - dragX > 0)
-						setPlayer(player => ({ ...player, pos: getNewPlayerPos("right") }));
-					else setPlayer(player => ({ ...player, pos: getNewPlayerPos("left") }));
-					setDragX(mx);
-				}
-				if (Math.abs(my - dragY) > THRESHOLD) {
-					if (velocity > FORCE_THRESHOLD) {
-						if (spaceReleased) {
-							setSpaceReleased(false);
-							forwardDown();
-						}
-					} else if (my - dragY > 0) drop();
-					setDragY(my);
-				}
-			} else {
-				setDragX(0);
-				setDragY(0);
-				setSpaceReleased(true);
-			}
-		},
-		{ filterTaps: true, lockDirection: true }
-	);
-
-	if (!player || !map || !hintPlayer)
-		return (
-			<Center>
-				<BarLoader color={"#C41212"} />
-			</Center>
-		);
-	return (
-		<Stage
-			lose={gameOver}
-			restartClick={() => restartGame()}
-			map={map}
-			player={player}
-			hint={hintPlayer}
-			paused={pause}
-			status={{ lines, score, level }}
-			onBlur={() => setPause(true)}
-			onFocus={() => setPause(false)}
-			tabIndex="0"
-			onKeyUp={keyUp}
-			onKeyDown={keyDown}
-			onClick={() => rotatePlayer()}
-			{...bind()}
-		/>
-	);
+  return (
+    <Stage
+      map={game.map}
+      current={game.current}
+      next={game.next}
+      held={game.held}
+      canHold={game.canHold}
+      position={game.position}
+      ghostPosition={ghostPosition}
+      status={{ lines: game.lines, score: game.score, level: game.level }}
+      gameOver={game.gameOver}
+      paused={paused}
+      restartClick={restartGame}
+      stopClick={stopClick}
+      submitScore={submitScore}
+      rankingProps={rankingProps}
+      controls={{
+        left: () => move("left"),
+        right: () => move("right"),
+        down: softDrop,
+        rotate,
+        hold,
+        drop: hardDrop
+      }}
+    />
+  );
 };
 
 export default Game;

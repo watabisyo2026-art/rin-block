@@ -1,19 +1,22 @@
 * {
-	box-sizing: border-box;
-	padding: 0;
-	margin: 0;
-	user-select: none;
+  box-sizing: border-box;
 }
 
-html {
-	overflow: hidden;
-	width: 100%;
+html,
+body,
+#root {
+  min-height: 100%;
+  margin: 0;
 }
 
 body {
-	height: 100%;
-	position: fixed;
-	/* prevent overscroll bounce*/
-	overflow-y: scroll;
-	-webkit-overflow-scrolling: touch;
+  min-width: 320px;
+  overflow-x: hidden;
+  background: #030712;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+button,
+input {
+  font: inherit;
 }

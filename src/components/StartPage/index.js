@@ -1,80 +1,67 @@
 import React from "react";
 import styled from "styled-components";
 
-const StyledStartPage = styled.div`
-	width: 100vw;
-	height: 100vh;
-	overflow: hidden;
-	background-color: #e3b505;
+import Leaderboard from "../Leaderboard";
+import background from "../../images/background.jpg";
+
+const StyledStartPage = styled.main`
+  min-height: 100vh;
+  padding: 32px 20px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 24px;
+  color: white;
+  background: linear-gradient(rgba(5, 8, 18, 0.74), rgba(5, 8, 18, 0.9)),
+    url(${background}) center / cover;
+`;
+
+const Title = styled.h1`
+  margin: 0;
+  color: #fcdc4d;
+  font: clamp(3rem, 10vw, 6.5rem) "ZCOOL QingKe HuangYou", sans-serif;
+  letter-spacing: 0.08em;
+  text-shadow: 0 5px 0 #95190c;
 `;
 
 const StartButton = styled.button`
-	font-size: 2.2em;
-	font-family: "ZCOOL QingKe HuangYou", cursive;
-	/* border: 2px solid #222; */
-	border: none;
-	padding: 30px 100px;
-	background-color: #fff;
-	position: absolute;
-	top: 50%;
-	left: 50%;
-	transform: translate(-50%, -50%);
-	vertical-align: middle;
-	text-decoration: none;
-	transition: all 0.5s;
-	color: #95190c;
-	border-right: 1px solid #eee;
-	border-radius: 2px;
-	border-bottom: 1px solid #ccc;
+  min-width: 220px;
+  padding: 18px 42px;
+  border: 2px solid white;
+  border-radius: 8px;
+  color: #111827;
+  background: #fcdc4d;
+  font: 1.8rem "ZCOOL QingKe HuangYou", sans-serif;
+  cursor: pointer;
+  box-shadow: 0 7px 0 #95190c;
 
-	:focus {
-		outline: 0;
-	}
-
-	:hover {
-		margin-left: 5px;
-		margin-top: 5px;
-		::after {
-			right: -5px;
-			top: 2px;
-			width: 5px;
-		}
-		::before {
-			right: -3px;
-			height: 5px;
-		}
-	}
-
-	::after {
-		content: "";
-		height: 100%;
-		width: 10px;
-		background-color: #eee;
-		right: -10px;
-		top: 5px;
-		transform: skewY(45deg);
-		position: absolute;
-		transition: all 0.5s;
-	}
-
-	::before {
-		content: "";
-		height: 10px;
-		width: 100%;
-		background-color: #ccc;
-		right: -5px;
-		top: 95px;
-		transform: skewX(45deg);
-		position: absolute;
-		transition: all 0.5s;
-	}
+  &:hover,
+  &:focus-visible {
+    transform: translateY(2px);
+    box-shadow: 0 5px 0 #95190c;
+  }
 `;
 
-const StartPage = ({ startClick }) => {
-	return (
-		<StyledStartPage>
-			<StartButton onClick={startClick}>Start</StartButton>
-		</StyledStartPage>
-	);
-};
+const Controls = styled.p`
+  max-width: 620px;
+  margin: 0;
+  text-align: center;
+  color: #e2e8f0;
+  line-height: 1.55;
+`;
+
+const StartPage = ({ startClick, rankingProps }) => (
+  <StyledStartPage>
+    <Title>RIN BLOCK</Title>
+    <Controls>
+      Move with arrow keys, rotate with ↑, hard drop with Space, and hold with C or Shift.
+      Touch controls are available in game.
+    </Controls>
+    <StartButton onClick={startClick}>PLAY</StartButton>
+    <Leaderboard {...rankingProps} />
+  </StyledStartPage>
+);
+
 export default StartPage;
